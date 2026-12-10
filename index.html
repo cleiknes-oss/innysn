@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1014">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Innsyn – anatomi i AR</title>
+<style>
+/* VOICE: klinisk, rolig, lærerik. IDEA: røntgenlys over kamerabildet. COLOUR: nesten svart UI, lagfarger fra atlas (bein, muskel, sene, arterie, vene, nerve). TYPE: system-ui. LAYOUT: kamera fullskjerm, verktøylinje topp, lagvalg bunn. */
+:root{--bg:#0b1014;--ink:#eef3f5;--mute:#9aa8b0;--panel:rgba(11,16,20,.82);--line:rgba(255,255,255,.14);--acc:#5ad1c4}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+#app{position:fixed;inset:0}
+video,#c{position:absolute;inset:0;width:100%;height:100%}
+video{object-fit:cover;transition:filter .2s}
+video.mirror{transform:scaleX(-1)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.top{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:linear-gradient(#000a,#0000)}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:3px}
+.seg button{min-height:38px;padding:0 14px;border-radius:19px;color:var(--mute);font-weight:600}
+.seg button.on{background:var(--ink);color:#0b1014}
+.ic{width:44px;height:44px;border-radius:22px;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.on{background:var(--acc);color:#05211e}
+.sp{flex:1}
+#status{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 66px);transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:5px 12px;border-radius:14px;font-size:13px;color:var(--mute);white-space:nowrap}
+.bot{position:absolute;left:0;right:0;bottom:0;padding:14px 12px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(#0000,#000c 30%)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line);color:var(--mute);font-weight:600}
+.chip i{width:12px;height:12px;border-radius:6px;background:var(--c);opacity:.35}
+.chip.on{color:var(--ink);border-color:var(--c)}
+.chip.on i{opacity:1}
+.sl{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px 10px;align-items:center;font-size:13px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+#start,#info{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 30%,#13262b,#05080a 70%)}
+#info{background:rgba(5,8,10,.94);place-items:start center;overflow:auto;padding-top:calc(env(safe-area-inset-top) + 24px)}
+.card{max-width:440px;width:100%}
+h1{font-size:34px;line-height:1.05;margin:0 0 12px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:20px;margin:22px 0 8px}
+p{margin:0 0 12px;color:#c6d1d6}
+.big{width:100%;min-height:52px;border-radius:26px;background:var(--acc);color:#05211e;font-weight:800;font-size:17px;margin-top:10px}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink)}
+.note{font-size:13px;color:var(--mute)}
+.leg{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px 10px;align-items:center}
+.leg i{width:18px;height:6px;border-radius:3px;background:var(--c)}
+.hero{width:100%;height:auto;display:block;margin:0 auto 18px;max-width:220px}
+#err{color:#ff9b9b;font-size:14px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="v" playsinline muted></video>
+  <canvas id="c"></canvas>
+
+  <div class="top hide" id="top">
+    <div class="seg" id="mode">
+      <button data-m="hand" class="on">Hånd</button>
+      <button data-m="body">Kropp</button>
+    </div>
+    <div class="seg" id="view">
+      <button data-v="auto" class="on">Auto</button>
+      <button data-v="palm">Flate</button>
+      <button data-v="back">Bak</button>
+    </div>
+    <span class="sp"></span>
+    <button class="ic" id="flip" aria-label="Bytt kamera"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><path d="M9 13a3 3 0 0 0 5.2 2M15 13a3 3 0 0 0-5.2-2"/></svg></button>
+    <button class="ic" id="infoB" aria-label="Forklaring"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+  </div>
+  <div id="status" class="hide">Laster modell …</div>
+
+  <div class="bot hide" id="bot">
+    <div class="chips" id="chips"></div>
+    <div class="sl">
+      <span>Hud</span><input id="skin" type="range" min="0" max="100" value="40" aria-label="Demp kamerabildet">
+      <span>Lag</span><input id="alpha" type="range" min="20" max="100" value="90" aria-label="Synlighet for lag">
+    </div>
+    <div class="chips" style="padding:6px 0 0">
+      <button class="chip on" id="lblB" style="--c:#fff"><i></i>Navn</button>
+      <button class="chip" id="frz" style="--c:#5ad1c4"><i></i>Frys</button>
+      <button class="chip" id="snap" style="--c:#5ad1c4"><i></i>Ta bilde</button>
+    </div>
+  </div>
+
+  <div id="start">
+    <div class="card">
+      <svg class="hero" viewBox="0 0 200 200" aria-hidden="true">
+        <defs><radialGradient id="g" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#5ad1c4" stop-opacity=".35"/><stop offset="1" stop-color="#5ad1c4" stop-opacity="0"/></radialGradient></defs>
+        <circle cx="100" cy="95" r="95" fill="url(#g)"/>
+        <path d="M70 190 L72 120 L60 70 M86 118 L84 40 M100 116 L101 30 M114 118 L118 40 M126 122 L138 62" stroke="#f1e9d6" stroke-width="9" stroke-linecap="round" fill="none" opacity=".9"/>
+        <path d="M78 190 C80 150 96 130 100 112 C104 128 120 138 124 190" stroke="#e3343e" stroke-width="4" fill="none"/>
+        <path d="M92 190 C92 150 92 130 99 100 M99 100 L86 50 M99 100 L101 40 M99 100 L114 52" stroke="#ffd23f" stroke-width="3" fill="none" stroke-linecap="round"/>
+      </svg>
+      <h1>Innsyn</h1>
+      <p>Pek kameraet mot en hånd eller hele kroppen. Appen sporer stillingen og legger skjelett, muskler, sener, blodårer og nerver oppå bildet i sanntid.</p>
+      <p class="note">Det du ser, er en illustrasjon av vanlig anatomi plassert etter hånden eller kroppen. Det er ikke en avbildning av den personen du filmer. Bildet behandles bare på telefonen.</p>
+      <button class="big" id="go">Start kamera</button>
+      <p id="err"></p>
+    </div>
+  </div>
+
+  <div id="info" class="hide">
+    <div class="card">
+      <h1>Slik bruker du den</h1>
+      <p><b>Hånd:</b> Hold hånden 20–40 cm fra kameraet med fingrene spredt. Appen ser selv om du viser håndflaten eller håndbaken og bytter mellom bøyesener og strekkesener. Er den usikker, kan du låse visningen med Flate eller Bak.</p>
+      <p><b>Kropp:</b> Still deg 2–3 meter unna med ansiktet mot kameraet, slik at skuldre og hofter er med. Du ser anatomien forfra, og strukturer som ligger på baksiden er stiplet.</p>
+      <h2>Fargekoder</h2>
+      <div class="leg">
+        <i style="--c:#f1e9d6"></i><span>Skjelett</span>
+        <i style="--c:#c0414a"></i><span>Muskler</span>
+        <i style="--c:#e6eef1"></i><span>Sener og leddbånd</span>
+        <i style="--c:#e3343e"></i><span>Arterier (fra hjertet)</span>
+        <i style="--c:#3e6fd8"></i><span>Vener (til hjertet)</span>
+        <i style="--c:#ffd23f"></i><span>Nerver</span>
+      </div>
+      <p class="note" style="margin-top:12px">Stiplet linje betyr at strukturen ligger dypt eller på motsatt side.</p>
+      <h2>Begrensninger</h2>
+      <p class="note">Strukturene plasseres etter 21 punkter på hånden og 33 punkter på kroppen. Forløpet er et typisk lærebokforløp. Hos levende mennesker varierer blodårer og nerver, særlig de overfladiske venene. Ikke bruk appen til diagnostikk eller til å finne stikksteder.</p>
+      <button class="big" id="closeInfo">Tilbake</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const video=$('#v'),cv=$('#c'),ctx=cv.getContext('2d');
+const HB='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+const PB='https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/';
+const LAYERS=[['bone','Skjelett','#f1e9d6'],['muscle','Muskler','#c0414a'],['tendon','Sener','#e6eef1'],['vessel','Blodårer','#e3343e'],['nerve','Nerver','#ffd23f']];
+const st={mode:'hand',view:'auto',facing:'environment',labels:true,alpha:.9,frozen:false,
+  layers:{bone:true,muscle:false,tendon:true,vessel:true,nerve:true}};
+try{const s=JSON.parse(localStorage.getItem('innsyn')||'{}');if(s.layers)Object.assign(st.layers,s.layers);if(typeof s.labels==='boolean')st.labels=s.labels;}catch(e){}
+const save=()=>{try{localStorage.setItem('innsyn',JSON.stringify({layers:st.layers,labels:st.labels}))}catch(e){}};
+
+/* ---------- vektorhjelpere ---------- */
+const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}),sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}),mul=(a,k)=>({x:a.x*k,y:a.y*k});
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),dot=(a,b)=>a.x*b.x+a.y*b.y;
+const nrm=a=>{const l=Math.hypot(a.x,a.y)||1;return{x:a.x/l,y:a.y/l}};
+const lerp=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+const ww=x=>Math.max(1.4,x);
+
+const C={bone:['#7c6f58','#f1e9d6','rgba(255,255,255,.65)'],tendon:['#5f6d76','#e6eef1','rgba(255,255,255,.9)'],
+  art:['#4a070c','#e3343e','rgba(255,150,155,.8)'],vein:['#0a1f4a','#3e6fd8','rgba(170,195,255,.7)'],
+  nerve:['#5c4600','#ffd23f','rgba(255,246,190,.9)']};
+const LC={bone:'#f1e9d6',muscle:'#ff8a92',tendon:'#e6eef1',art:'#ff6b73',vein:'#8fb0ff',nerve:'#ffd23f'};
+
+let W=0,H=0,labs=[];
+function fit(){const r=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);W=r.width;H=r.height;}
+addEventListener('resize',()=>{fit();redraw();});
+
+function map(l){const vw=video.videoWidth||1,vh=video.videoHeight||1,s=Math.max(W/vw,H/vh);
+  let x=l.x*vw*s+(W-vw*s)/2;const y=l.y*vh*s+(H-vh*s)/2;if(st.facing==='user')x=W-x;return{x,y,v:l.visibility??1};}
+
+/* ---------- tegneprimitiver ---------- */
+function path(p){ctx.beginPath();ctx.moveTo(p[0].x,p[0].y);
+  for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],d=p[i+2]||c;
+    ctx.bezierCurveTo(b.x+(c.x-a.x)/6,b.y+(c.y-a.y)/6,c.x-(d.x-b.x)/6,c.y-(d.y-b.y)/6,c.x,c.y);}}
+function tube(p,w,c,dash){if(!p||p.length<2)return;w=ww(w);ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.setLineDash(dash?[Math.max(4,w*1.8),Math.max(3,w*1.3)]:[]);
+  path(p);ctx.strokeStyle=c[0];ctx.lineWidth=w+2;ctx.stroke();
+  path(p);ctx.strokeStyle=c[1];ctx.lineWidth=w;ctx.stroke();
+  if(c[2]&&!dash&&w>2.5){path(p);ctx.strokeStyle=c[2];ctx.lineWidth=Math.max(.8,w*.28);ctx.stroke();}
+  ctx.setLineDash([]);}
+function seg(a,b,w){const a2=lerp(a,b,.07),b2=lerp(a,b,.93);tube([a2,b2],w,C.bone);
+  for(const p of[a2,b2]){ctx.beginPath();ctx.arc(p.x,p.y,ww(w)*.62,0,7);ctx.fillStyle=C.bone[1];ctx.fill();ctx.strokeStyle=C.bone[0];ctx.lineWidth=1;ctx.stroke();}}
+function oval(p,rx,ry,ang){ctx.beginPath();ctx.ellipse(p.x,p.y,Math.max(2,rx),Math.max(2,ry),ang||0,0,7);ctx.fillStyle=C.bone[1];ctx.fill();ctx.strokeStyle=C.bone[0];ctx.lineWidth=1.2;ctx.stroke();}
+function blob(a,b,w,col){const c=lerp(a,b,.5),d=sub(b,a),L=Math.hypot(d.x,d.y);if(L<4)return;w=Math.max(4,w);
+  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(Math.atan2(d.y,d.x));ctx.beginPath();ctx.ellipse(0,0,L/2,w/2,0,0,7);
+  const g=ctx.createLinearGradient(0,-w/2,0,w/2);g.addColorStop(0,'#e7808a');g.addColorStop(.5,col||'#c0414a');g.addColorStop(1,'#6e1820');
+  ctx.fillStyle=g;ctx.fill();ctx.lineWidth=1.2;ctx.strokeStyle='rgba(60,8,12,.85)';ctx.stroke();ctx.clip();
+  ctx.strokeStyle='rgba(255,210,210,.28)';ctx.lineWidth=1;
+  for(let k=-3;k<=3;k++){ctx.beginPath();ctx.moveTo(-L/2,k*w/8);ctx.quadraticCurveTo(0,k*w/6.5,L/2,k*w/8);ctx.stroke();}
+  ctx.restore();}
+function lab(p,t,c){labs.push({p,t,c});}
+function drawLabels(){if(!st.labels)return;ctx.globalAlpha=1;ctx.font='600 12px system-ui,sans-serif';const placed=[];
+  for(const L of labs){const p=L.p;if(p.x<6||p.x>W-6||p.y<70||p.y>H-150)continue;
+    const tw=ctx.measureText(L.t).width+16,h=22;let x=p.x+12;if(x+tw>W-6)x=p.x-12-tw;const y=p.y-h/2;
+    if(placed.some(b=>x<b.x+b.w+2&&x+tw+2>b.x&&y<b.y+b.h+2&&y+h+2>b.y))continue;placed.push({x,y,w:tw,h});
+    ctx.strokeStyle=L.c;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(x<p.x?x+tw:x,p.y);ctx.stroke();
+    ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fillStyle=L.c;ctx.fill();
+    ctx.beginPath();ctx.roundRect(x,y,tw,h,11);ctx.fillStyle='rgba(8,12,15,.82)';ctx.fill();ctx.strokeStyle=L.c;ctx.stroke();
+    ctx.fillStyle='#fff';ctx.fillText(L.t,x+8,y+15);}}
+
+/* ---------- HÅND ---------- */
+const FI=[[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]],TH=[2,3,4];
+function drawHand(P,palm){
+  const L=st.layers,w0=P[0],S=dist(P[0],P[9]);if(S<20)return;
+  const u=Math.max(dist(P[5],P[17]),S*.6),up=nrm(sub(P[9],P[0])),rad=nrm(sub(P[5],P[17]));
+  const at=(k,s)=>add(add(w0,mul(up,S*k)),mul(rad,u*s)); // k>0 mot fingrene, k<0 inn i underarmen; s>0 mot tommelen
+  const fing=(ids,t=.8)=>{const p=ids.map(i=>P[i]);p[p.length-1]=lerp(P[ids[ids.length-2]],P[ids[ids.length-1]],t);return p;};
+  const off=(pts,s)=>pts.map((p,k)=>{const a=pts[Math.max(0,k-1)],b=pts[Math.min(pts.length-1,k+1)],d=nrm(sub(b,a));let n={x:-d.y,y:d.x};if(dot(n,rad)<0)n=mul(n,-1);return add(p,mul(n,u*s));});
+  const digit=(ids,s,from,c,w,dash)=>tube([from,...off(fing(ids),s).slice(1)],w,c,dash);
+  const web=(a,b,k)=>add(lerp(P[FI[a][0]],P[FI[b][0]],.5),mul(up,S*k));
+  const A=st.alpha;
+
+  if(L.bone){
+    tube([at(-2.3,.27),at(-.05,.3)],u*.17,C.bone);tube([at(-2.3,-.25),at(-.07,-.27)],u*.12,C.bone);
+    const ang=Math.atan2(up.y,up.x);
+    for(const[k,ss]of[[.05,[.28,.1,-.08,-.25]],[.17,[.3,.12,-.05,-.22]]])for(const s of ss)oval(at(k,s),u*.055,u*.075,ang);
+    const bw=u*.1,bases=[.3,.1,-.1,-.28].map(s=>at(.27,s));
+    FI.forEach((f,k)=>{seg(bases[k],P[f[0]],bw);seg(P[f[0]],P[f[1]],bw*.85);seg(P[f[1]],P[f[2]],bw*.75);seg(P[f[2]],lerp(P[f[2]],P[f[3]],.85),bw*.65);});
+    seg(P[1],P[2],bw*1.05);seg(P[2],P[3],bw*.9);seg(P[3],lerp(P[3],P[4],.85),bw*.75);
+    lab(at(-1.2,.3),'Radius',LC.bone);lab(at(-1.4,-.27),'Ulna',LC.bone);lab(at(.11,-.25),'Håndrotsknokler',LC.bone);
+    lab(lerp(bases[2],P[13],.5),'Mellomhåndsben',LC.bone);lab(lerp(P[14],P[15],.5),'Falanger',LC.bone);
+  }
+  if(L.muscle){ctx.globalAlpha=A*.78;
+    if(palm){
+      blob(at(-.45,.12),at(-2.3,.15),u*.5);blob(at(-.5,-.16),at(-2.3,-.12),u*.45);
+      blob(at(.15,.2),lerp(P[2],P[3],.1),u*.42);blob(at(.12,-.35),add(P[17],mul(rad,-u*.08)),u*.3);
+      FI.forEach(f=>blob(add(lerp(w0,P[f[0]],.5),mul(rad,u*.06)),add(P[f[0]],mul(rad,u*.05)),u*.07));
+      ctx.globalAlpha=A;lab(at(.25,.3),'Tommelballen (thenar)',LC.muscle);lab(at(.3,-.38),'Lillefingerballen',LC.muscle);lab(at(-1.5,.05),'Bøyemuskler',LC.muscle);
+    }else{
+      blob(at(-.45,.1),at(-2.3,.12),u*.5);blob(at(-.5,-.18),at(-2.3,-.15),u*.4);
+      const bases=[.3,.1,-.1,-.28].map(s=>at(.27,s));
+      blob(lerp(P[1],bases[0],.5),lerp(P[2],P[5],.55),u*.28);
+      for(let k=0;k<3;k++)blob(lerp(bases[k],bases[k+1],.5),mul(add(P[FI[k][0]],P[FI[k+1][0]]),.5),u*.1);
+      ctx.globalAlpha=A;lab(lerp(P[1],P[5],.5),'M. interosseus dorsalis I',LC.muscle);lab(at(-1.5,.05),'Strekkemuskler',LC.muscle);
+    }ctx.globalAlpha=A;}
+  if(L.tendon){
+    if(palm){
+      const ts=[.12,.04,-.04,-.12],fs=[.2,.07,-.06,-.19];
+      FI.forEach((f,k)=>tube([at(-1.8,fs[k]),at(-.5,fs[k]*.8),at(.12,ts[k]),lerp(at(.12,ts[k]),P[f[0]],.5),P[f[0]],P[f[1]],P[f[2]],lerp(P[f[2]],P[f[3]],.35)],u*.045,C.tendon));
+      tube([at(-1.6,.3),at(-.5,.27),at(.12,.2),P[1],P[2],P[3],lerp(P[3],P[4],.35)],u*.045,C.tendon);
+      ctx.globalAlpha=A*.55;tube([at(.12,.42),at(.12,-.4)],u*.17,['rgba(90,110,120,.9)','rgba(215,228,234,.9)']);ctx.globalAlpha=A;
+      lab(lerp(P[9],P[10],.5),'Bøyesene',LC.tendon);lab(at(.12,-.42),'Karpaltunnelen',LC.tendon);
+    }else{
+      const ts=[.1,.03,-.04,-.11],fs=[.12,.04,-.04,-.12],ends=[];
+      FI.forEach((f,k)=>{const b=at(.03,ts[k]);ends.push(b);tube([at(-1.8,fs[k]),at(-.4,fs[k]),b,lerp(b,P[f[0]],.5),P[f[0]],P[f[1]],P[f[2]],lerp(P[f[2]],P[f[3]],.3)],u*.05,C.tendon);});
+      const j=k=>lerp(ends[k],P[FI[k][0]],.72);tube([j(1),j(2)],u*.03,C.tendon);tube([j(2),j(3)],u*.03,C.tendon);
+      const sbA=at(0,.42);
+      tube([at(-1.5,.12),at(-.3,.16),at(.02,.13),lerp(P[1],P[2],.5),P[2],P[3],lerp(P[3],P[4],.3)],u*.042,C.tendon);
+      tube([at(-1.2,.42),sbA,P[1],lerp(P[2],P[3],.2)],u*.042,C.tendon);
+      ctx.globalAlpha=A*.5;tube([at(.0,.45),at(.0,-.42)],u*.14,['rgba(90,110,120,.9)','rgba(215,228,234,.9)']);ctx.globalAlpha=A;
+      lab(lerp(P[9],P[10],.4),'Strekkesene',LC.tendon);lab(lerp(lerp(at(.02,.13),P[1],.5),sbA,.5),'Anatomisk snusboks',LC.tendon);
+    }}
+  if(L.vessel){
+    if(palm){
+      const v=u*.035;
+      tube([at(-2.2,.48),at(-1,.47),at(-.1,.45)],v,C.vein);tube([at(-2.2,-.46),at(-1,-.45),at(-.1,-.44)],v,C.vein);
+      tube([at(-2.2,.02),at(-1,-.02),at(-.05,.03)],v*.9,C.vein);lab(at(-1.6,-.46),'V. basilica',LC.vein);lab(at(-1.9,.48),'V. cephalica',LC.vein);
+      const a=u*.04,arch=[at(.08,-.3),at(.35,-.24),at(.5,-.05),at(.47,.15),at(.32,.3)];
+      tube([at(.0,.4),at(.18,.36),at(.3,.15),at(.33,-.05),at(.28,-.22)],a*.8,C.art,true);
+      tube([at(-2.2,-.3),at(-.4,-.32),...arch],a,C.art);
+      tube([at(-2.2,.33),at(-.3,.37),at(0,.4),at(.15,.38),at(.32,.3)],a,C.art);
+      const st0=[at(.49,.1),at(.5,-.03),at(.43,-.17)];
+      [[0,1],[1,2],[2,3]].forEach(([p,q],k)=>{const wp=web(p,q,.06);tube([st0[k],lerp(st0[k],wp,.5),wp],a*.75,C.art);digit(FI[p],-.11,wp,C.art,a*.55);digit(FI[q],.11,wp,C.art,a*.55);});
+      tube([at(.18,.38),P[2]],a*.7,C.art);digit(TH,.1,P[2],C.art,a*.55);digit(TH,-.1,P[2],C.art,a*.55);
+      digit(FI[0],.11,at(.25,.36),C.art,a*.55);digit(FI[3],-.11,at(.3,-.33),C.art,a*.55);
+      lab(at(-.6,.37),'A. radialis',LC.art);lab(at(-.7,-.32),'A. ulnaris',LC.art);lab(at(.5,-.05),'Arcus palmaris superficialis',LC.art);
+    }else{
+      const a=u*.032,sb=lerp(at(0,.42),P[1],.45),arch=[at(.12,.36),at(.16,0),at(.12,-.32)];
+      tube([at(-.4,.43),at(0,.45),sb,lerp(P[1],at(.27,.3),.5)],a,C.art);
+      tube(arch,a*.7,C.art);[[0,1],[1,2],[2,3]].forEach(([p,q],k)=>tube([lerp(arch[0],arch[2],.25+k*.25),web(p,q,0)],a*.6,C.art));
+      const v=u*.04,net=[at(.3,.38),at(.48,.18),at(.52,0),at(.47,-.18),at(.3,-.36)];
+      tube([at(-2.2,.42),at(-.6,.43),at(.05,.42),...net,at(.05,-.4),at(-.6,-.42),at(-2.2,-.4)],v,C.vein);
+      [[0,1],[1,2],[2,3]].forEach(([p,q],k)=>{const wp=web(p,q,.02);tube([wp,net[k+1]],v*.7,C.vein);digit(FI[p],-.12,wp,C.vein,v*.45);digit(FI[q],.12,wp,C.vein,v*.45);});
+      tube([lerp(P[2],P[3],.3),P[2],net[0]],v*.7,C.vein);digit(FI[3],-.12,net[4],C.vein,v*.45);
+      lab(sb,'A. radialis',LC.art);lab(net[2],'Venenettet på håndbaken',LC.vein);lab(at(-1.5,.42),'V. cephalica',LC.vein);lab(at(-1.3,-.41),'V. basilica',LC.vein);
+    }}
+  if(L.nerve){const n=u*.042;
+    if(palm){
+      const mb=at(.3,.05);tube([at(-2.2,.06),at(-.5,.07),at(.12,.05),mb],n,C.nerve);
+      tube([at(.22,.08),at(.3,.22),at(.22,.3)],n*.6,C.nerve);
+      tube([mb,at(.33,.3),P[2]],n*.7,C.nerve);digit(TH,.15,P[2],C.nerve,n*.5);digit(TH,-.15,P[2],C.nerve,n*.5);
+      digit(FI[0],.15,at(.38,.3),C.nerve,n*.5);
+      [[0,1],[1,2]].forEach(([p,q])=>{const wp=web(p,q,.02);tube([mb,lerp(mb,wp,.5),wp],n*.7,C.nerve);digit(FI[p],-.15,wp,C.nerve,n*.5);digit(FI[q],.15,wp,C.nerve,n*.5);});
+      const ub=at(.3,-.26);tube([at(-2.2,-.22),at(-.5,-.3),at(.08,-.27),ub],n,C.nerve);
+      const wp=web(2,3,.02);tube([ub,wp],n*.7,C.nerve);digit(FI[2],-.15,wp,C.nerve,n*.5);digit(FI[3],.15,wp,C.nerve,n*.5);digit(FI[3],-.15,ub,C.nerve,n*.5);
+      tube([at(.25,-.26),at(.33,-.05),at(.3,.2)],n*.6,C.nerve,true);
+      lab(at(-.3,.07),'N. medianus',LC.nerve);lab(at(-.25,-.31),'N. ulnaris',LC.nerve);
+    }else{
+      const bp=at(.2,.4);tube([at(-1.6,.36),at(-.3,.42),at(.02,.42),bp],n*.85,C.nerve);
+      tube([bp,P[2]],n*.6,C.nerve);digit(TH,.16,P[2],C.nerve,n*.45);digit(TH,-.16,P[2],C.nerve,n*.45);
+      digit(FI[0],.16,bp,C.nerve,n*.45);const w1=web(0,1,.0);tube([bp,w1],n*.6,C.nerve);digit(FI[0],-.16,w1,C.nerve,n*.45);digit(FI[1],.16,w1,C.nerve,n*.45);
+      const bu=at(.35,-.3);tube([at(-1,-.3),at(-.1,-.4),at(.15,-.38),bu],n*.85,C.nerve);
+      const w3=web(2,3,0);tube([bu,w3],n*.6,C.nerve);digit(FI[2],-.16,w3,C.nerve,n*.45);digit(FI[3],.16,w3,C.nerve,n*.45);digit(FI[3],-.16,bu,C.nerve,n*.45);
+      lab(at(-.6,.4),'N. radialis (overfladisk gren)',LC.nerve);lab(at(-.05,-.4),'N. ulnaris (gren til håndbaken)',LC.nerve);
+    }}
+}
+
+/* ---------- KROPP ---------- */
+function drawBody(P){
+  const L=st.layers,vis=i=>P[i]&&P[i].v>.5;if(!(vis(11)&&vis(12)))return false;
+  const ms=lerp(P[11],P[12],.5),SW=dist(P[11],P[12]);if(SW<25)return false;
+  let dn={x:-(P[12].y-P[11].y),y:P[12].x-P[11].x};dn=nrm(dn);if(vis(0)?dot(dn,sub(P[0],ms))>0:dn.y<0)dn=mul(dn,-1);
+  const hipsOk=vis(23)&&vis(24),mh=hipsOk?lerp(P[23],P[24],.5):add(ms,mul(dn,SW*1.5)),T=dist(ms,mh),toL=nrm(sub(P[11],P[12]));
+  const tor=(t,s)=>add(add(ms,mul(dn,T*t)),mul(toL,SW*s)),ctr=lerp(ms,mh,.5);
+  const lim=(a,b,t,s)=>{const p=lerp(P[a],P[b],t),d=nrm(sub(P[b],P[a]));let n={x:-d.y,y:d.x};if(dot(n,sub(ctr,p))<0)n=mul(n,-1);return add(p,mul(n,SW*s));};
+  const arms=[[11,13,15,1],[12,14,16,-1]].filter(a=>vis(a[0])&&vis(a[1])),legs=hipsOk?[[23,25,27,1],[24,26,28,-1]].filter(l=>vis(l[1])):[];
+  const A=st.alpha,heart=tor(.3,.1);
+
+  if(L.bone){const bw=SW*.06;
+    for(const sg of[1,-1]){seg(tor(.04,.03*sg),lerp(tor(.04,0),P[sg>0?11:12],.92),SW*.05);
+      for(let k=0;k<7;k++){const t=.1+k*.055;tube([tor(t,.04*sg),tor(t+.02,.22*sg),tor(t+.07,.36*sg),tor(t+.13,.4*sg)],SW*.025,C.bone);}
+      if(hipsOk)tube([tor(.8,.12*sg),tor(.8,.38*sg),tor(.92,.42*sg),tor(1.0,.3*sg),tor(1.08,.04*sg)],SW*.05,C.bone);}
+    tube([tor(.05,0),tor(.4,0)],SW*.06,C.bone);
+    for(const[s,e,w]of arms){seg(P[s],P[e],bw*1.1);if(vis(w)){seg(lim(e,w,0,-.03),lim(e,w,1,-.03),bw*.7);seg(lim(e,w,0,.03),lim(e,w,1,.03),bw*.6);}}
+    for(const[h,k,an]of legs){seg(P[h],P[k],bw*1.6);oval(P[k],SW*.06,SW*.07);if(vis(an)){seg(lim(k,an,0,.03),lim(k,an,1,.03),bw*1.2);seg(lim(k,an,.04,-.07),lim(k,an,1,-.06),bw*.55);}}
+    lab(tor(.2,0),'Brystben',LC.bone);lab(tor(.27,-.3),'Ribbein',LC.bone);if(arms[0])lab(lerp(P[arms[0][0]],P[arms[0][1]],.5),'Humerus',LC.bone);if(legs[0])lab(lerp(P[legs[0][0]],P[legs[0][1]],.5),'Femur',LC.bone);}
+  if(L.muscle){ctx.globalAlpha=A*.75;
+    for(const sg of[1,-1]){const sh=P[sg>0?11:12];blob(tor(.2,.08*sg),lerp(sh,tor(.12,.4*sg),.6),T*.3);}
+    if(hipsOk)for(const sg of[1,-1])blob(tor(.4,.08*sg),tor(.95,.07*sg),SW*.14);
+    for(const[s,e,w]of arms){blob(add(P[s],mul(dn,-SW*.04)),lerp(P[s],P[e],.38),SW*.24);blob(lerp(P[s],P[e],.18),lerp(P[s],P[e],.9),SW*.16);if(vis(w))blob(lerp(P[e],P[w],.05),lerp(P[e],P[w],.75),SW*.16);}
+    for(const[h,k,an]of legs){blob(lerp(P[h],P[k],.1),lerp(P[h],P[k],.93),SW*.34);if(vis(an))blob(lim(k,an,.1,-.05),lim(k,an,.8,-.04),SW*.1);}
+    ctx.globalAlpha=A;
+    lab(tor(.2,.25),'M. pectoralis major',LC.muscle);if(hipsOk)lab(tor(.65,.07),'M. rectus abdominis',LC.muscle);
+    if(arms[0]){const[s,e]=arms[0];lab(lerp(P[s],P[e],.12),'M. deltoideus',LC.muscle);lab(lerp(P[s],P[e],.6),'M. biceps brachii',LC.muscle);}
+    if(legs[0])lab(lerp(P[legs[0][0]],P[legs[0][1]],.4),'M. quadriceps femoris',LC.muscle);}
+  if(L.tendon){
+    if(hipsOk)for(let k=0;k<3;k++){const t=.5+k*.13;tube([tor(t,-.14),tor(t,.14)],SW*.015,C.tendon);}
+    if(hipsOk)tube([tor(.36,0),tor(1.05,0)],SW*.02,C.tendon);
+    for(const[s,e,w]of arms){tube([lerp(P[s],P[e],.85),lim(e,w||e,.12,.0)],SW*.025,C.tendon);if(vis(w))for(const o of[-.03,0,.03])tube([lim(e,w,.7,o),lim(e,w,1,o)],SW*.014,C.tendon);}
+    for(const[h,k,an]of legs){tube([lerp(P[h],P[k],.85),P[k]],SW*.05,C.tendon);if(vis(an))tube([P[k],lerp(P[k],P[an],.14)],SW*.04,C.tendon);}
+    if(legs[0])lab(lerp(P[legs[0][1]],P[legs[0][2]]||P[legs[0][1]],.08),'Kneskjellsene',LC.tendon);if(hipsOk)lab(tor(.75,0),'Linea alba',LC.tendon);}
+  if(L.vessel){const a=SW*.035;
+    const asc=[heart,tor(.18,.05),tor(.1,.02),tor(.11,-.06),tor(.2,-.04)],desc=[tor(.2,-.04),tor(.5,.02),tor(.85,.02)];
+    tube([tor(1.0,-.05),tor(.4,-.06),tor(.22,-.08),tor(.05,-.08)],a*1.4,C.vein);
+    tube(asc,a*1.3,C.art);tube(desc,a*1.3,C.art,true);
+    ctx.beginPath();ctx.ellipse(heart.x,heart.y,SW*.13,SW*.11,Math.atan2(dn.y,dn.x)+.6,0,7);
+    const g=ctx.createRadialGradient(heart.x-SW*.03,heart.y-SW*.03,1,heart.x,heart.y,SW*.14);g.addColorStop(0,'#ff8088');g.addColorStop(1,'#8a1219');ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#4a070c';ctx.lineWidth=1.5;ctx.stroke();
+    for(const sg of[1,-1]){tube([tor(.1,.03*sg),tor(-.2,.08*sg)],a,C.art);tube([tor(.1,.12*sg),tor(-.2,.13*sg)],a*1.1,C.vein);}
+    for(const[s,e,w,sg]of arms){const sh=P[s];
+      tube([tor(.1,.04*sg),tor(.08,.3*sg),lim(s,e,.05,.07),lim(s,e,.9,.05),P[e]],a,C.art);
+      tube([tor(.05,.25*sg),lerp(sh,tor(.12,.3*sg),.5),lim(s,e,.15,-.07),lim(s,e,1,-.05)],a*.8,C.vein);
+      tube([lim(s,e,.4,.09),lim(s,e,1,.08)],a*.8,C.vein);
+      if(vis(w)){tube([P[e],lim(e,w,.5,-.03),lim(e,w,1,-.04)],a*.8,C.art);tube([P[e],lim(e,w,.5,.04),lim(e,w,1,.04)],a*.7,C.art);
+        tube([lim(e,w,0,-.06),lim(e,w,1,-.06)],a*.7,C.vein);tube([lim(e,w,0,.08),lim(e,w,1,.06)],a*.7,C.vein);tube([lim(e,w,.02,-.06),lim(e,w,.12,.08)],a*.6,C.vein);}}
+    for(const[h,k,an,sg]of legs){tube([tor(.85,.02),tor(.95,.16*sg),lim(h,k,0,.12),lim(h,k,.65,.06)],a*1.1,C.art);
+      tube([lim(h,k,.65,.06),P[k]],a,C.art,true);
+      tube([lim(h,k,0,.06),lim(h,k,.6,.1),lim(h,k,1,.12),...(vis(an)?[lim(k,an,.5,.1),lim(k,an,1,.1)]:[])],a*.8,C.vein);
+      if(vis(an))tube([lim(k,an,.08,-.07),lim(k,an,1,-.03)],a*.7,C.art);}
+    lab(heart,'Hjertet',LC.art);lab(tor(.1,-.06),'Aortabuen',LC.art);lab(tor(-.15,.08),'A. carotis',LC.art);
+    if(arms[0]){const[s,e]=arms[0];lab(lim(s,e,.5,.07),'A. brachialis',LC.art);lab(lim(s,e,.6,-.06),'V. cephalica',LC.vein);}
+    if(legs[0]){const[h,k]=legs[0];lab(lim(h,k,.25,.1),'A. femoralis',LC.art);lab(lim(h,k,.85,.12),'V. saphena magna',LC.vein);}}
+  if(L.nerve){const n=SW*.03;
+    tube([tor(-.1,0),tor(1.0,0)],n*1.4,C.nerve,true);
+    for(const[s,e,w,sg]of arms){const pl=[tor(-.05,.1*sg),tor(.06,.25*sg),lim(s,e,0,.04)];tube(pl,n,C.nerve);
+      tube([lim(s,e,0,.04),lim(s,e,.95,.03),...(vis(w)?[lim(e,w,.5,0),lim(e,w,1,0)]:[])],n*.8,C.nerve);
+      tube([lim(s,e,0,.06),lim(s,e,.95,.09),...(vis(w)?[lim(e,w,.5,.06),lim(e,w,1,.06)]:[])],n*.7,C.nerve);
+      tube([lim(s,e,.05,.02),lim(s,e,.5,-.05),lim(s,e,.95,-.06),...(vis(w)?[lim(e,w,.6,-.05)]:[])],n*.7,C.nerve,true);}
+    for(const[h,k,an]of legs){tube([tor(.95,.1*(h===23?1:-1)),lim(h,k,0,.17),lim(h,k,.3,.16)],n*.8,C.nerve);
+      tube([lim(h,k,0,-.02),lim(h,k,1,0),...(vis(an)?[lim(k,an,.1,-.06),lim(k,an,1,-.05)]:[])],n*1.1,C.nerve,true);}
+    if(arms[0]){const[s,e]=arms[0];lab(lim(s,e,.75,.03),'N. medianus',LC.nerve);lab(lim(s,e,.85,.09),'N. ulnaris',LC.nerve);lab(lim(s,e,.45,-.05),'N. radialis',LC.nerve);}
+    if(legs[0]){const[h,k]=legs[0];lab(lim(h,k,.15,.17),'N. femoralis',LC.nerve);lab(lim(h,k,.55,0),'N. ischiadicus (bak)',LC.nerve);}
+    lab(tor(.6,0),'Ryggmargen (bak)',LC.nerve);}
+  return true;
+}
+
+/* ---------- deteksjon ---------- */
+let hands,pose,last=null,lastPalm=[],busy=false,running=false,loaded=false,sm={};
+const status=$('#status');
+function smooth(key,pts){const prev=sm[key];if(prev&&prev.length===pts.length){const a=dist(prev[0],pts[0])>W*.15?1:.5;
+  for(let i=0;i<pts.length;i++){pts[i].x=prev[i].x+(pts[i].x-prev[i].x)*a;pts[i].y=prev[i].y+(pts[i].y-prev[i].y)*a;}}
+  sm[key]=pts.map(p=>({...p}));return pts;}
+function det(){
+  if(st.mode==='hand'){if(!hands){hands=new Hands({locateFile:f=>HB+f});hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});hands.onResults(r=>{loaded=true;last={m:'hand',r};redraw();});}return hands;}
+  if(!pose){pose=new Pose({locateFile:f=>PB+f});pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});pose.onResults(r=>{loaded=true;last={m:'body',r};redraw();});}return pose;}
+function redraw(){
+  if(!W)fit();ctx.clearRect(0,0,W,H);labs=[];if(!last||last.m!==st.mode)return;ctx.globalAlpha=st.alpha;let msg='';
+  if(st.mode==='hand'){const lm=last.r.multiHandLandmarks||[],hd=last.r.multiHandedness||[];
+    if(!lm.length)msg='Hold hånden i bildet, med fingrene spredt';
+    const ar=(video.videoWidth||1)/(video.videoHeight||1),txt=[];
+    lm.forEach((r,i)=>{const isR=(hd[i]&&hd[i].label)==='Left';
+      const ax=(r[5].x-r[0].x)*ar,ay=r[5].y-r[0].y,bx=(r[17].x-r[0].x)*ar,by=r[17].y-r[0].y,cr=ax*by-ay*bx;
+      let palm=Math.abs(cr)<.004&&lastPalm[i]!==undefined?lastPalm[i]:(isR?cr<0:cr>0);lastPalm[i]=palm;
+      if(st.view!=='auto')palm=st.view==='palm';
+      drawHand(smooth('h'+i,r.map(map)),palm);txt.push((palm?'Håndflate':'Håndbak')+' · '+(isR?'høyre':'venstre'));});
+    if(txt.length)msg=txt.join('  |  ');
+  }else{const lm=last.r.poseLandmarks;
+    if(!lm||!drawBody(smooth('b',lm.map(map))))msg='Still deg slik at skuldrene er i bildet';else msg='Forfra · stiplet = ligger dypt eller bak';}
+  ctx.globalAlpha=1;drawLabels();status.textContent=loaded?msg:'Laster modell …';}
+async function loop(){if(!running)return;
+  if(!st.frozen&&video.readyState>=2&&!busy){busy=true;try{await det().send({image:video});}catch(e){console.warn(e);}busy=false;}
+  requestAnimationFrame(loop);}
+
+/* ---------- kamera og kontroller ---------- */
+let stream;
+async function getStream(){
+  const tries=[{facingMode:{ideal:st.facing},width:{ideal:1280},height:{ideal:720}},{facingMode:st.facing},true];let last;
+  for(const v of tries){try{return await navigator.mediaDevices.getUserMedia({video:v,audio:false});}
+    catch(e){last=e;if(e.name==='NotAllowedError'||e.name==='SecurityError')break;}}
+  throw last;}
+async function startCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await getStream();video.srcObject=stream;video.setAttribute('autoplay','');
+  try{await video.play();}catch(e){console.warn('play',e);}
+  video.classList.toggle('mirror',st.facing==='user');sm={};fit();}
+const embedded=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+function camHelp(e){const n=e&&e.name||'Ukjent';
+  if(n==='NotAllowedError'||n==='SecurityError'){
+    if(embedded)return 'Siden er åpnet inne i en annen app (en forhåndsvisning), og den stenger kameraet uansett hva du har tillatt. Åpne nettadressen direkte i Chrome.';
+    return 'Kameraet er blokkert. Sjekk to steder: 1) hengelåsen til venstre for adressen i Chrome → Tillatelser → Kamera → Tillat. 2) Android-innstillinger → Apper → Chrome → Tillatelser → Kamera → Tillat. Last deretter siden på nytt.';}
+  if(n==='NotReadableError'||n==='AbortError')return 'Kameraet er opptatt. Lukk andre apper som bruker kameraet (kamera, Teams, Snapchat, videosamtaler), og prøv igjen.';
+  if(n==='NotFoundError'||n==='OverconstrainedError')return 'Fant ikke noe kamera som passet. Trykk på knappen for å bytte kamera, og prøv igjen.';
+  return 'Kameraet startet ikke.';}
+function diag(e){return `Teknisk: ${e&&e.name||'?'} – ${e&&e.message||''} · https: ${window.isSecureContext?'ja':'nei'} · innebygd: ${embedded?'ja':'nei'} · ${location.protocol}//${location.host||'(lokal fil)'}`;}
+$('#go').onclick=async()=>{const err=$('#err');err.textContent='';
+  if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    err.innerHTML='';err.append('Kameraet virker bare når siden åpnes fra en https-adresse, ikke som en lokal fil eller inne i en forhåndsvisning. ',Object.assign(document.createElement('small'),{textContent:diag(null)}));return;}
+  if(typeof Hands==='undefined'){err.textContent='Fikk ikke lastet sporingsmodellen. Sjekk at telefonen er på nett.';return;}
+  try{await startCam();}catch(e){err.innerHTML='';const s=document.createElement('small');s.style.display='block';s.style.marginTop='8px';s.style.opacity='.75';s.textContent=diag(e);err.append(camHelp(e),s);return;}
+  $('#start').classList.add('hide');['#top','#bot','#status'].forEach(s=>$(s).classList.remove('hide'));running=true;loop();};
+const chips=$('#chips');
+chips.innerHTML=LAYERS.map(([k,n,c])=>`<button class="chip${st.layers[k]?' on':''}" data-k="${k}" style="--c:${c}"><i></i>${n}</button>`).join('');
+chips.onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;st.layers[k]=!st.layers[k];b.classList.toggle('on',st.layers[k]);save();redraw();};
+$('#lblB').classList.toggle('on',st.labels);
+$('#lblB').onclick=e=>{st.labels=!st.labels;e.currentTarget.classList.toggle('on',st.labels);save();redraw();};
+$('#mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.mode=b.dataset.m;
+  for(const x of $('#mode').children)x.classList.toggle('on',x===b);$('#view').classList.toggle('hide',st.mode!=='hand');
+  loaded=false;sm={};last=null;status.textContent='Laster modell …';redraw();};
+$('#view').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.view=b.dataset.v;for(const x of $('#view').children)x.classList.toggle('on',x===b);redraw();};
+$('#flip').onclick=async()=>{st.facing=st.facing==='user'?'environment':'user';try{await startCam();}catch(e){}};
+const skin=$('#skin');const setSkin=()=>{const v=skin.value/100;video.style.filter=`brightness(${1-.7*v}) saturate(${1-.6*v})`;};skin.oninput=setSkin;setSkin();
+$('#alpha').oninput=e=>{st.alpha=e.target.value/100;redraw();};
+$('#frz').onclick=e=>{st.frozen=!st.frozen;e.currentTarget.classList.toggle('on',st.frozen);st.frozen?video.pause():video.play();};
+$('#snap').onclick=()=>{const o=document.createElement('canvas');o.width=cv.width;o.height=cv.height;const g=o.getContext('2d'),d=cv.width/W;
+  const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh)*d;g.save();if(st.facing==='user'){g.translate(o.width,0);g.scale(-1,1);}
+  g.filter=video.style.filter||'none';g.drawImage(video,(o.width-vw*s)/2,(o.height-vh*s)/2,vw*s,vh*s);g.restore();g.drawImage(cv,0,0);
+  o.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='innsyn-'+Date.now()+'.png';document.body.appendChild(a);a.click();a.remove();});};
+$('#infoB').onclick=()=>$('#info').classList.remove('hide');
+$('#closeInfo').onclick=()=>$('#info').classList.add('hide');
+fit();
+}
+</script>
+</body>
+</html>
